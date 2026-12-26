@@ -26,4 +26,6 @@ jobs:
           node-version: 24
       - run: npm test
       - run: npm run build
+      - run: npm audit --prefix .flareport/upstream --omit=dev --audit-level=high
+      - run: npm test --prefix .flareport/upstream -- src/mail/imap-smtp/runtime.test.ts src/providers/gmail/draft-lifecycle.test.ts src/providers/gmail/reply-recipient.test.ts
       - run: npm run validate:cloudflare

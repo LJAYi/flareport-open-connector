@@ -29,6 +29,8 @@ npm run validate:cloudflare
 The build verifies the pinned archive digest in [upstream.lock.json](upstream.lock.json), applies the reviewed Cloudflare overlay, installs from the upstream lockfile and builds the web assets. GitHub Actions only tests and dry-runs the Worker. It does not receive Cloudflare credentials.
 An authorized operator can additionally run `node scripts/adoption.mjs` for a read-only live binding check. This verifies binding metadata, **not** the values or decryptability of the secrets.
 
+The deployment-only [dependency patch](patches/runtime-dependencies.patch) updates the upstream npm lock for mailparser, es-toolkit and Hono within declared ranges before installation. Review it on each upstream change and remove it once upstream includes the fixes. A patch conflict must stop the build.
+
 ## Production release checklist
 
 1. Verify the current Worker, routes, native trigger, live version, original D1 UUID and R2 bucket. Confirm the administrator can load existing connections and OAuth settings. Record the previous version and build configuration securely.
