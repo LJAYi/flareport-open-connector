@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { createGunzip } from "node:zlib";
+import { checkBuild, checkConfig } from "./adoption.mjs";
 
 const execFile = promisify(execFileCallback);
 
@@ -199,5 +200,10 @@ export async function prepareUpstream(root = process.cwd()) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  // Workers previews run the build but may skip the normal deploy command.
+  if (process.env.WORKERS_CI !== undefined || process.env.WORKERS_CI_BUILD_UUID !== undefined) {
+    checkBuild(process.env);
+    checkConfig(JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8")), process.env);
+  }
   await prepareUpstream();
 }

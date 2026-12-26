@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "adapter": {
     "id": "open-connector",
-    "version": "0.1.10"
+    "version": "0.1.11"
   },
   "upstream": {
     "repository": "oomol-lab/open-connector",
@@ -11,8 +11,8 @@
     "archiveSha256": "5a07f50d459da0e6c052f1dde5c6c22c79ee9e2b1d6b2ded77852b4f3f4c8f48"
   },
   "management": {
-    "mode": "github-actions",
-    "autoMergeAllowed": true,
+    "mode": "manual",
+    "autoMergeAllowed": false,
     "sourceRepository": "LJAYi/flareport",
     "sourceRef": "main"
   },

@@ -1,4 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { checkBuild, checkConfig, checkLive } from "./adoption.mjs";
 
 export function configureExistingResources(config, databaseId, bucketName) {
   if (!databaseId && !bucketName) return config;
@@ -18,10 +20,13 @@ export function configureExistingResources(config, databaseId, bucketName) {
   return result;
 }
 
-if (import.meta.main) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  checkBuild(process.env);
   const path = new URL("../wrangler.jsonc", import.meta.url);
   const config = JSON.parse(await readFile(path, "utf8"));
+  checkConfig(config, process.env);
   const result = configureExistingResources(config, process.env.OPEN_CONNECT_D1_DATABASE_ID, process.env.OPEN_CONNECT_R2_BUCKET_NAME);
-  if (result !== config) await writeFile(path, JSON.stringify(result, null, 2) + "\n");
-  console.log(result === config ? "Using Deploy Button resource provisioning" : "Configured existing resources for this build");
+  checkLive(result.d1_databases[0].database_id);
+  await writeFile(path, JSON.stringify(result, null, 2) + "\n");
+  console.log("Production bindings verified and configured in the build checkout.");
 }
