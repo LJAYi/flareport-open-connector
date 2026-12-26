@@ -1,11 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flareport-open-connector",
+  "name": "open-connector",
   "main": "worker.mjs",
   "compatibility_date": "2026-07-02",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "upload_source_maps": false,
   "keep_vars": true,
+  "secrets": { "required": ["OOMOL_CONNECT_ADMIN_TOKEN", "OOMOL_CONNECT_ENCRYPTION_KEY", "OOMOL_CONNECT_RUNTIME_TOKEN"] },
   "cache": { "enabled": true },
   "assets": {
     "directory": ".flareport/upstream/dist/web",
@@ -13,20 +14,19 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/.well-known/*", "/api/*", "/v1/*", "/mcp*", "/oauth/*", "/docs", "/docs/*", "/openapi.json", "/health"]
   },
-  "triggers": { "crons": [] },
-  "vars": { "FLAREPORT_SCHEDULE": "shared:FP_JOB_CONNECT" },
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "flareport-open-connector",
-      "migrations_dir": ".flareport/upstream/migrations","database_id": "775a11cf-95aa-4f25-9f6b-cee47212b203"
+      "database_name": "open-connector",
+      "migrations_dir": ".flareport/upstream/migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "TRANSIT_FILES",
-      "bucket_name": "flareport-open-connector","preview_bucket_name": "flareport-open-connector"
+      "bucket_name": "open-connector-transit-files"
     }
   ]
 }

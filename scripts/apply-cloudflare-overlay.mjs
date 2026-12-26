@@ -25,6 +25,7 @@ export async function applyCloudflareOverlay(root = process.cwd()) {
   await verifyUpstreamNotices(root);
   const directory = resolve(root, ".flareport/upstream");
   await applyCatalogPatch(directory, resolve(root, "patches/cloudflare-catalog.patch"));
+  await applyCatalogPatch(directory, resolve(root, "patches/runtime-dependencies.patch"));
   const headersPath = resolve(directory, "web/public/_headers");
   const headers = await readFile(headersPath, "utf8");
   const oldHeaders = "/assets/*\n  Cache-Control: public, max-age=31536000, immutable";

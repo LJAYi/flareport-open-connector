@@ -1,69 +1,50 @@
-# OpenConnector on Cloudflare · FlarePort
+# OpenConnector · in-place FlarePort adoption
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/LJAYi/flareport/tree/main/templates/open-connector)
+This is the deployment repository for **one existing Worker**, not a new-instance template.
+The proposed upgrade is from OpenConnector v1.10.1 to v1.13.0 (FlarePort adapter 0.1.11).
+A pull request, a passing build, and a production rollout are separate steps.
 
-This standalone directory is the Cloudflare Deploy Button root for OpenConnector. It intentionally contains no copy of the upstream source: the build downloads the exact commit in `upstream.lock.json`, verifies the archive SHA-256, extracts it under ignored `.flareport/upstream`, builds it, and deploys from there.
+| Keep unchanged | Existing target |
+| --- | --- |
+| Worker and D1 database | `open-connector` (binding `DB`) |
+| R2 bucket | `open-connector-transit-files` (binding `TRANSIT_FILES`) |
+| Static files | `ASSETS` |
+| Maintenance | Native minute Cron, no shared scheduler during cutover |
+| Runtime secrets | `OOMOL_CONNECT_ADMIN_TOKEN`, `OOMOL_CONNECT_ENCRYPTION_KEY`, `OOMOL_CONNECT_RUNTIME_TOKEN` |
 
-> **License:** the pinned v1.13.0 release uses the [OpenConnector License](licenses/open-connector/LICENSE.txt), not unmodified Apache-2.0. It includes restrictions on providing hosted or managed connector services to third parties. Review the [upstream attribution and notices](UPSTREAM.md) before deploying. FlarePort's original tooling remains MIT.
+Do **not** create a Worker, provision storage, or enter replacement secrets. Keep the original hostname and routes.
+Wrangler must inherit all three existing secrets. Never put their values in Git, build variables, logs or CI.
+A database export does not back up the Worker encryption key. Losing the Worker or replacing its key can permanently prevent access to existing credentials.
 
-## Build contract
+## Validate without deploying
 
-1. FlarePort validates the central adapter manifest and the copied `upstream.lock.json` before publishing this template.
-2. Run `npm run build`; `scripts/prepare-upstream.mjs` fetches the immutable archive and verifies its SHA-256 before extraction.
-3. Apply the reviewed Cloudflare overlay, install from the upstream lockfile, and run its catalog/web build inside `.flareport/upstream`. Use Node.js 24.22.1+ on the Node 24 line, or 26.12.1+. The overlay preserves the optimized catalog startup, lazy schema assets, request-local coalescing and cache revalidation from `LJAYi/open-connector-cloudflare`; patch conflicts stop the build.
-4. Run `npm run deploy`; Wrangler uses the root adapter configuration while its entry point, assets, and migrations point at that verified workspace.
-5. Never fetch `main`, `latest`, or another floating ref during deployment.
+Use Node 24.22.1+ on the 24 line or 26.12.1+. In a clean checkout:
 
-## Scheduling
+```sh
+npm test
+npm run build
+npm run validate:cloudflare
+```
 
-The default is native Cloudflare Cron. To share an account-local scheduler, follow the [setup and rollback guide](https://github.com/LJAYi/flareport/blob/main/docs/shared-scheduler.md). Set the Workers Builds variable `FLAREPORT_BUILD_SCHEDULE=shared:FP_JOB_CONNECT` or run `npm run schedule -- shared FP_JOB_CONNECT` in the deployment repository and commit the reviewed configuration. The build variable takes precedence. Use `disabled` to stop background tasks or `native` to restore the default Cron. Shared mode needs a matching Service Binding on the scheduler. Without it, background maintenance will not run.
+The build verifies the pinned archive digest in [upstream.lock.json](upstream.lock.json), applies the reviewed Cloudflare overlay, installs from the upstream lockfile and builds the web assets. GitHub Actions only tests and dry-runs the Worker. It does not receive Cloudflare credentials.
+An authorized operator can additionally run `node scripts/adoption.mjs` for a read-only live binding check. This verifies binding metadata, **not** the values or decryptability of the secrets.
 
-## User-owned configuration
+The deployment-only [dependency patch](patches/runtime-dependencies.patch) updates the upstream npm lock for mailparser, es-toolkit and Hono within declared ranges before installation. Review it on each upstream change and remove it once upstream includes the fixes. A patch conflict must stop the build.
 
-Cloudflare asks for `OOMOL_CONNECT_ADMIN_TOKEN` and `OOMOL_CONNECT_ENCRYPTION_KEY`. Their real values belong in Cloudflare Secrets, never in Git. D1 and R2 are provisioned from `wrangler.jsonc`; dashboard variables are retained across deployments through `keep_vars`.
+## Production release checklist
 
-The Worker, D1 database and R2 bucket all default to `flareport-open-connector`. For a new instance, choose new storage in the Deploy Button form and change any names already in use. For a CLI deployment, create or explicitly select the named R2 bucket before deploying.
+1. Verify the current Worker, routes, native trigger, live version, original D1 UUID and R2 bucket. Confirm the administrator can load existing connections and OAuth settings. Record the previous version and build configuration securely.
+2. Review dependency advisories and the upstream [1.11](https://github.com/oomol-lab/open-connector/releases/tag/v1.11.0), [1.12](https://github.com/oomol-lab/open-connector/releases/tag/v1.12.0), [1.12.1](https://github.com/oomol-lab/open-connector/releases/tag/v1.12.1) and [1.13](https://github.com/oomol-lab/open-connector/releases/tag/v1.13.0) changes, particularly provider replacements and OAuth changes.
+3. Disable preview builds, pause the legacy updater and deployment path, and drain outstanding builds. Quiesce writes for the maintenance window. Export D1 privately and capture a fresh Time Travel bookmark. Rehearse restoration and check the pending migration list against the reviewed release (0023–0027 for the initial adoption).
+4. Connect **the original Worker** to this repository on `main`. Verify the build token can read deployment, version and D1 metadata before approving the rollout. Use `npm run build` and `npm run deploy` only. Do not override Workers CI variables, set `FLAREPORT_BUILD_SCHEDULE`, or use a direct Wrangler deploy or preview command.
+5. In Workers Builds set `OPEN_CONNECT_D1_DATABASE_ID` to the original UUID and `OPEN_CONNECT_R2_BUCKET_NAME` to the original bucket. Only after review, set `OPEN_CONNECT_APPROVED_SHA` to the exact 40-character **main commit** and run that build. Remove the approval immediately after the attempt. This is a guard against mistakes, not a substitute for protected branches and restricted build settings.
+6. The deploy command rechecks identities and bindings, writes the D1 ID only into the ephemeral checkout, **applies D1 migrations first**, then publishes the Worker. Never run it as a test. If a check fails, stop and investigate. Do not commit generated configuration.
+7. Verify the active version, original hostname, bindings and Cron. Check health, sign-in, existing connections, OAuth settings, provider schemas and error logs before resuming writes. Do not send test actions to third parties.
 
-Canary may live on a `canary` branch in the same repository, but should use its own Worker, D1 database, R2 bucket and secrets, for example `flareport-open-connector-canary`. A branch alone does not isolate storage: never bind Canary to production storage. This template does not yet initialize a Canary branch/environment automatically.
+**Recovery:** Stop further builds on failure. Inspect applied migrations even if upload failed. Restore the prior Worker version only if compatible with the current data. Worker rollback does not undo D1 changes. A D1 restore needs a separate decision, a recovery point and reconciliation of newer writes. Keep the original Worker and secrets throughout.
 
-The included updater preserves an existing Worker name and D1/R2 resource identities when applying template defaults. When migrating a deployment with an older updater, review or update that script first and inspect the proposed Wrangler configuration before merging; older scripts may not preserve the Worker name.
+## Updates and licensing
 
-Use different random values and keep a secure backup of the encryption key. Changing or losing it can make existing stored credentials unreadable. Self-hosting does not include OOMOL-managed OAuth apps; configure your own provider OAuth clients when required.
+Use manual review. Bot registration is separate; no scheduled repository updater or automatic merge is enabled by this configuration. Review any adapter wiring changes manually, preserving the deployment guards and storage bindings.
 
-For a new test deployment, use a unique Worker name and new D1/R2 resources. Do not point the test at a production database. R2 activation may require billing setup even when usage stays within its free allowance.
-
-For an explicitly planned migration, set **both** `OPEN_CONNECT_D1_DATABASE_ID` and `OPEN_CONNECT_R2_BUCKET_NAME` as Workers Builds variables. `npm run deploy` uses them only in the build checkout, before applying D1 migrations. These variables alone do not select the correct Worker, preserve its secrets or establish a rollback plan: verify the Worker identity, domain, encryption key, backups and schema compatibility separately. Never commit the generated resource configuration.
-
-## Validation and background tasks
-
-Run `npm test`, `npm run build`, and `npm run validate:cloudflare`. Validation includes the catalog/Worker regression tests and a Wrangler dry-run. The build guard checks the current 64 MiB **uncompressed** Worker limit, at most 18,000 static assets, and 24.75 MiB per asset. See [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/). Passing these checks does not prove startup time or request CPU fits the Free plan, and is not account-wide usage or billing monitoring.
-
-The app's `* * * * *` Cron handles OpenConnector cleanup and trigger maintenance. By default it uses one Cron slot. The template uses R2 by default; optional MCP OAuth/KV modes are not configured automatically.
-
-The optional build variable `OPENCONNECTOR_PROVIDERS` selects comma-separated upstream provider IDs. Leave it unset for the full catalog. The generated metadata, executor registry and schema assets must use the same selection; changing the selection regenerates the bundled metadata. Unknown or Node-only selections fail the upstream asset checks. This is a build-size option, not an authorization policy.
-
-## Updates and migration
-
-Choose one scheduled updater per deployment: the FlarePort Bot **or** the repository Actions fallback described below. Do not run the old `Sync latest upstream release` direct-to-main workflow alongside either updater. Bot installation and repository registration are separate from initial deployment; public self-service Bot onboarding is not yet available.
-
-Adapter 0.1.7 changes build scripts and configuration as well as the upstream version. Existing 0.1.6 or full-source `open-connector-cloudflare` repositories need a reviewed migration; the Bot's version-only releases deliberately refuse to change that wiring. Start with a separate test deployment and keep the old service untouched until migration is verified.
-
-Adapter 0.1.8 rebases the catalog overlay onto upstream v1.11.0's Worker factory. Default deployments retain the precomputed metadata and lazy schema optimization; custom-provider Workers use upstream's catalog loader to preserve custom schemas and execution metadata. The expanded regression command also prevents the version-only Bot from upgrading a 0.1.7 repository without this new overlay. Migrate the complete managed template tree in a reviewed PR, preserving Worker/D1/R2 identities and secrets. Separately review/install `.github/workflows/flareport-update.yml`: workflows are user-owned, and the fallback updater must apply `patch:upstream` before installing/building and run `validate:cloudflare` afterward.
-
-Before upgrading from v1.10.1, review the [v1.11.0 migration notes](https://github.com/oomol-lab/open-connector/releases/tag/v1.11.0): `remove_bg` moves to Leonardo.Ai, SellerSprite moves to V2, and `ossinsight` is removed. Passing a build does not validate existing connections, application data migrations, or live Worker behavior.
-
-Adapter **0.1.9** targets **v1.13.0**. It preserves upstream's boot `waitUntil` behavior, makes the optimized catalog follow `OPENCONNECTOR_PROVIDERS`, and invokes the upstream asset-copy CLI with its registry consistency checks. Both 0.1.7 and 0.1.8 deployments require the complete reviewed template migration; a version-only Bot update must not replace the upstream lock while leaving their old overlay behind.
-
-Review the intervening [v1.12.0](https://github.com/oomol-lab/open-connector/releases/tag/v1.12.0), [v1.12.1](https://github.com/oomol-lab/open-connector/releases/tag/v1.12.1) and [v1.13.0](https://github.com/oomol-lab/open-connector/releases/tag/v1.13.0) releases as well. In v1.13.0, TwitterAPI.io is replaced by Blipbird (credentials are not transferred), HeyGen moves to v3, and AIsa's X actions change. Review affected connections and workflows manually.
-
-Before any live upgrade:
-
-1. Identify the exact Worker, D1 database and R2 bucket. Export/back up D1 and securely retain the existing encryption key and previous Worker/configuration.
-2. Test on independent Canary storage first, including all pending D1 migrations (v1.13.0 adds 0025–0027; an older database may need more).
-3. Apply pending D1 migrations before deploying the new Worker. `npm run deploy` performs migrations first, so do not run it against production merely to test a build.
-4. Check health, provider lists, action schemas, OAuth/custom providers used by the deployment and application logs. Build checks do not prove live integrations or Free-plan CPU usage.
-5. Treat Worker rollback and database rollback separately: redeploying old code does not reverse schema or data migrations. Establish database compatibility or a tested restore procedure before production rollout.
-
-The copied repository includes a weekly/manual updater. Its read-only job resolves FlarePort's configured branch to a full commit, seals the candidate as a hashed artifact, and then builds the untrusted upstream without credentials. A separate job receives the write token, starts from a clean checkout with persisted Git credentials disabled, verifies the sealed hash, and creates the branch and PR through GitHub's API. It never runs candidate or upstream code.
-
-Automatic merge is user-owned. Copy `flareport.user.example.json` to `flareport.user.json`, commit it, set `autoMerge` to `true`, and list the checks you require in `requiredChecks` as an explicit local safety acknowledgement. After validating the sealed candidate, the updater publishes a successful `Validate deployment` Check Run on the exact candidate commit and requests GitHub native auto-merge. The updater does not read or verify Branch Protection; GitHub Branch Protection and native auto-merge enforce the repository's configured required checks. This local policy file is deliberately absent from `managedFiles`, so central updates cannot enable auto-merge. Central metadata is only a permission ceiling: an update may disable automatic merging, but cannot re-enable it after it has been disabled.
+OpenConnector uses its [own license](licenses/open-connector/LICENSE.txt), including restrictions on hosted or managed services for third parties. See [upstream attribution and notices](UPSTREAM.md). Thanks to the OpenConnector maintainers and contributors.
