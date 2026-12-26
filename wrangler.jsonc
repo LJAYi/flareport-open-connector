@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flareport-open-connector",
+  "main": ".flareport/upstream/src/server/cloudflare.ts",
+  "compatibility_date": "2026-07-02",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "upload_source_maps": false,
+  "keep_vars": true,
+  "cache": { "enabled": true },
+  "assets": {
+    "directory": ".flareport/upstream/dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/.well-known/*", "/api/*", "/v1/*", "/mcp*", "/oauth/*", "/docs", "/docs/*", "/openapi.json", "/health"]
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "flareport-open-connector",
+      "migrations_dir": ".flareport/upstream/migrations","database_id": "775a11cf-95aa-4f25-9f6b-cee47212b203"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "TRANSIT_FILES",
+      "bucket_name": "flareport-open-connector","preview_bucket_name": "flareport-open-connector"
+    }
+  ]
+}
