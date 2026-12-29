@@ -14,7 +14,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/.well-known/*", "/api/*", "/v1/*", "/mcp*", "/oauth/*", "/docs", "/docs/*", "/openapi.json", "/health"]
   },
-  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "FLAREPORT_SCHEDULE": "shared:FP_JOB_CONNECT" },
+  "triggers": { "crons": [] },
   "observability": { "enabled": true },
   "d1_databases": [
     {

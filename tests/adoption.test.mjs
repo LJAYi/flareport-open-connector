@@ -43,7 +43,9 @@ test("no shadowing of runtime Secrets, stale test IDs, previews or schedule over
   for (const change of [{ name: "flareport-open-connector" }, { keep_vars: false },
     { d1_databases: [{ ...config.d1_databases[0], database_id: "test" }] },
     { r2_buckets: [{ ...config.r2_buckets[0], preview_bucket_name: "test" }] },
-    { assets: {} }, { vars: { FLAREPORT_SCHEDULE: "disabled" } }, { triggers: { crons: [] } }, { secrets: {} }]) {
+    { assets: {} }, { vars: {} }, { vars: { FLAREPORT_SCHEDULE: "disabled" } },
+    { vars: { FLAREPORT_SCHEDULE: "shared:FP_JOB_VAULT" } },
+    { triggers: { crons: ["* * * * *"] } }, { triggers: {} }, { triggers: { crons: "" } }, { secrets: {} }]) {
     assert.throws(() => checkConfig({ ...config, ...change }, build), /blocked/);
   }
 });
@@ -61,6 +63,10 @@ test("compare the active Worker to D1 metadata, original R2, assets and all thre
     })[cmd]);
   }
   verify(bindings);
+  const shared = { name: "FLAREPORT_SCHEDULE", type: "plain_text", text: "shared:FP_JOB_CONNECT" };
+  verify([...bindings, shared]);
+  assert.throws(() => verify([...bindings, { ...shared, text: "shared:FP_JOB_VAULT" }]), /bindings/);
+  assert.throws(() => verify([...bindings, shared, { name: "EXTRA", type: "plain_text" }]), /bindings/);
   assert.throws(() => verify([...bindings, { name: "FLAREPORT_SCHEDULE", type: "plain_text" }]), /bindings/);
   assert.throws(() => verify(bindings, 50), /single active/);
   assert.throws(() => verify(bindings, 100, "stale"), /D1/);

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const worker = "open-connector";
+const schedule = "shared:FP_JOB_CONNECT";
 const bucket = "open-connector-transit-files";
 export const required = ["OOMOL_CONNECT_ADMIN_TOKEN", "OOMOL_CONNECT_ENCRYPTION_KEY", "OOMOL_CONNECT_RUNTIME_TOKEN"];
 
@@ -18,8 +19,8 @@ export function checkConfig(config, env) {
     config.d1_databases[0].migrations_dir === ".flareport/upstream/migrations", "expected unconfigured production DB binding");
   ensure(config.r2_buckets?.length === 1 && config.r2_buckets[0].binding === "TRANSIT_FILES" &&
     config.r2_buckets[0].bucket_name === bucket && !config.r2_buckets[0].preview_bucket_name, "wrong R2 binding");
-  ensure(!env.FLAREPORT_BUILD_SCHEDULE && !Object.hasOwn(config.vars ?? {}, "FLAREPORT_SCHEDULE") && config.triggers?.crons?.length === 1 &&
-    config.triggers.crons[0] === "* * * * *", "preserve native maintenance during adoption");
+  ensure(env.FLAREPORT_BUILD_SCHEDULE === undefined && config.vars?.FLAREPORT_SCHEDULE === schedule &&
+    Array.isArray(config.triggers?.crons) && config.triggers.crons.length === 0, "expected shared maintenance only");
   ensure(config.assets?.binding === "ASSETS" && config.main === "worker.mjs", "unexpected assets or entry point");
   ensure(Array.isArray(config.secrets?.required) && config.secrets.required.length === required.length, "unexpected Secret list");
   for (const name of required) {
@@ -58,7 +59,10 @@ export function checkLive(expectedId, read = inspect) {
   ensure(database.name === worker && database.uuid && expectedId === database.uuid &&
     has("DB", "d1", b => b.id === database.uuid), "D1 identity mismatch");
   ensure(has("TRANSIT_FILES", "r2_bucket", b => b.bucket_name === bucket), "R2 identity mismatch");
-  ensure(has("ASSETS", "assets") && bindings.length === required.length + 3, "review changed live bindings");
+  // First cutover: the native deployment has no mode binding. Later releases
+  // must still verify the exact shared mode, not merely allow any extra binding.
+  const shared = has("FLAREPORT_SCHEDULE", "plain_text", b => b.text === schedule);
+  ensure(has("ASSETS", "assets") && bindings.length === required.length + (shared ? 4 : 3), "review changed live bindings");
   for (const name of required) ensure(has(name, "secret_text"), "missing Worker Secret: " + name);
 }
 
